@@ -1,0 +1,4 @@
+streamlit
+opencv-python<5.0
+numpy
+pillow
