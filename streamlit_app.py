@@ -3,69 +3,69 @@ import cv2
 import numpy as np
 from PIL import Image
 from collections import deque
+from insightface.app import FaceAnalysis
 
 # 1. Page Configuration
 st.set_page_config(page_title="Real-Time Age & Gender Detector", layout="centered")
 st.title("Real-Time Age & Gender Detector")
-st.write("Detect age and gender from a live webcam feed or an uploaded photo.")
+st.write("Detects gender and estimated age range (1–80 yrs) from a live webcam or photo.")
 
-# Keep a rolling buffer of 15 frames so predictions stabilize and stay steady
 if "preds" not in st.session_state:
     st.session_state.preds = deque(maxlen=15)
 
-# 2. Load ONNX Model & Face Detector
+# 2. Load Pre-Trained InsightFace Model (Cached in Memory)
 @st.cache_resource
-def load_resources():
-    net = cv2.dnn.readNetFromONNX("age_gender_model.onnx")
-    face_cascade = cv2.CascadeClassifier(
-        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    )
-    return net, face_cascade
+def load_face_analyzer():
+    app = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"])
+    app.prepare(ctx_id=-1, det_size=(320, 320))
+    return app
 
-net, face_cascade = load_resources()
-out_names = net.getUnconnectedOutLayersNames()
-gender_labels = ["Male", "Female"]
+analyzer = load_face_analyzer()
 
-# 3. Helper Function to Detect, Smooth & Predict
-def detect_age_gender(frame_bgr, smooth=True):
-    gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
-    faces = face_cascade.detectMultiScale(
-        gray, scaleFactor=1.15, minNeighbors=9, minSize=(70, 70)
-    )
+def format_age_range(raw_age):
+    age = int(np.clip(np.round(raw_age), 1, 80))
+    if age <= 3:
+        return "1-4 yrs"
+    elif age <= 12:
+        return f"{max(1, age - 2)}-{age + 2} yrs"
+    else:
+        return f"{max(1, age - 3)}-{min(80, age + 3)} yrs"
 
-    # Reset buffer if no face or multiple faces are present
+# 3. Helper Function to Detect & Predict
+def analyze_frame(frame_bgr, smooth=True):
+    # Resize large photos so processing stays fast
+    h_img, w_img = frame_bgr.shape[:2]
+    if w_img > 800:
+        frame_bgr = cv2.resize(frame_bgr, (800, int(h_img * (800.0 / w_img))))
+
+    faces = analyzer.get(frame_bgr)
+
     if len(faces) != 1:
         st.session_state.preds.clear()
 
-    for (x, y, w, h) in faces:
-        face_crop = frame_bgr[y : y + h, x : x + w]
-        face_rgb = cv2.cvtColor(face_crop, cv2.COLOR_BGR2RGB)
-        face_resized = cv2.resize(face_rgb, (128, 128)).astype("float32")
-        blob = np.expand_dims(face_resized, axis=0)
+    for face in faces:
+        x1, y1, x2, y2 = face.bbox.astype(int)
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(frame_bgr.shape[1], x2), min(frame_bgr.shape[0], y2)
 
-        net.setInput(blob)
-        outputs = net.forward(out_names)
+        # InsightFace gender: 1 = Male, 0 = Female
+        gender_num = float(face.gender)
+        age_val = float(face.age)
 
-        if "gender" in out_names[0].lower():
-            gender_val, age_val = float(outputs[0][0][0]), float(outputs[1][0][0])
-        else:
-            age_val, gender_val = float(outputs[0][0][0]), float(outputs[1][0][0])
-
-        # Lock/average over 15 frames during live webcam detection
+        # Smooth prediction across recent frames during live webcam
         if smooth and len(faces) == 1:
-            if len(st.session_state.preds) < 15:
-                st.session_state.preds.append((gender_val, age_val))
-            gender_val = np.mean([p[0] for p in st.session_state.preds])
+            st.session_state.preds.append((gender_num, age_val))
+            gender_num = np.mean([p[0] for p in st.session_state.preds])
             age_val = np.mean([p[1] for p in st.session_state.preds])
 
-        gender = gender_labels[int(np.round(gender_val))]
-        age = int(np.round(age_val))
+        gender = "Male" if gender_num >= 0.5 else "Female"
+        age_text = format_age_range(age_val)
 
-        label = f"{gender}, {age} yrs"
-        text_y = y - 10 if y > 30 else y + 30
-        cv2.rectangle(frame_bgr, (x, y), (x + w, y + h), (0, 255, 0), 2)
+        label = f"{gender}, {age_text}"
+        text_y = y1 - 10 if y1 > 30 else y1 + 30
+        cv2.rectangle(frame_bgr, (x1, y1), (x2, y2), (0, 255, 0), 2)
         cv2.putText(
-            frame_bgr, label, (x, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2
+            frame_bgr, label, (x1, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (0, 255, 0), 2
         )
 
     return cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB), len(faces)
@@ -83,13 +83,15 @@ if mode == "Live Webcam":
     if run_webcam:
         st.session_state.preds.clear()
         cap = cv2.VideoCapture(0)
-        while run_webcam:
-            ret, frame = cap.read()
-            if not ret:
-                continue
-            processed_rgb, _ = detect_age_gender(frame, smooth=True)
-            frame_placeholder.image(processed_rgb, channels="RGB", use_container_width=True)
-        cap.release()
+        try:
+            for _ in range(300):
+                ret, frame = cap.read()
+                if not ret:
+                    break
+                processed_rgb, _ = analyze_frame(frame, smooth=True)
+                frame_placeholder.image(processed_rgb, channels="RGB", use_container_width=True)
+        finally:
+            cap.release()
     else:
         st.session_state.preds.clear()
         st.info("Turn on **Start Webcam** above to begin real-time detection.")
@@ -104,5 +106,6 @@ elif mode == "Upload an Image":
         frame_bgr = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
         if st.button("Detect Age & Gender", type="primary"):
-            processed_rgb, face_count = detect_age_gender(frame_bgr, smooth=False)
-            st.image(processed_rgb, caption=f"Detected {face_count} face(s)", use_container_width=True)
+            with st.spinner("Analyzing face..."):
+                processed_rgb, face_count = analyze_frame(frame_bgr, smooth=False)
+                st.image(processed_rgb, caption=f"Detected {face_count} face(s)", use_container_width=True)
