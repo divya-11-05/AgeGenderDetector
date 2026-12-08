@@ -1,6 +1,10 @@
 # Real-Time Age and Gender Detector
+https://age-gender-detector.streamlit.app/
 
-A real-time computer vision web application built with **Python**, **OpenCV**, **InsightFace (ONNX Runtime)**, and **Streamlit** that detects faces and estimates gender and age ranges (1–80 years) from a live webcam feed or uploaded photos.
+##	**Live Demo: ** - https://age-gender-detector.streamlit.app/
+
+
+A real-time computer vision web application built with **Python**, **OpenCV**, **InsightFace (ONNX Runtime)**, and **Streamlit** that detects faces and estimates gender and age ranges (1â€“80 years) from a live webcam feed or uploaded photos.
 
 ## Features
 - **Live Webcam Detection:** Real-time face bounding boxes with 15-frame temporal smoothing (deque) to stabilize predictions.
@@ -12,7 +16,7 @@ A real-time computer vision web application built with **Python**, **OpenCV**, *
 2. **Production Inference (InsightFace):** Integrated uffalo_l (det_10g.onnx + genderage.onnx) via ONNX Runtime for landmark-aligned face detection and stronger real-world generalization.
 
 ## Known Limitations
-- **Webcam Optics & Lighting:** Standard laptop webcams apply low-light compression and skin smoothing, which can shift age estimates by 5–15 years compared to well-lit, high-resolution photos.
+- **Webcam Optics & Lighting:** Standard laptop webcams apply low-light compression and skin smoothing, which can shift age estimates by 5â€“15 years compared to well-lit, high-resolution photos.
 - **Dataset Demographic Skew:** Public training datasets under-represent certain age and demographic groups, affecting real-world calibration.
 
 ## How to Run Locally
