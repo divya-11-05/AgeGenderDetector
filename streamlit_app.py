@@ -74,27 +74,19 @@ def analyze_frame(frame_bgr, smooth=True):
 st.sidebar.header("Choose Input Mode")
 mode = st.sidebar.radio("Select Source:", ["Live Webcam", "Upload an Image"])
 
-# --- MODE 1: LIVE WEBCAM ---
+# --- MODE 1: LIVE WEBCAM (Browser Camera for Streamlit Cloud & Phones) ---
 if mode == "Live Webcam":
-    st.subheader("Live Webcam Feed")
-    run_webcam = st.toggle("Start Webcam", value=False)
-    frame_placeholder = st.empty()
+    st.subheader("Take a Webcam Photo")
+    camera_photo = st.camera_input("Allow camera access and click 'Take Photo'")
 
-    if run_webcam:
-        st.session_state.preds.clear()
-        cap = cv2.VideoCapture(0)
-        try:
-            for _ in range(300):
-                ret, frame = cap.read()
-                if not ret:
-                    break
-                processed_rgb, _ = analyze_frame(frame, smooth=True)
-                frame_placeholder.image(processed_rgb, channels="RGB", use_container_width=True)
-        finally:
-            cap.release()
-    else:
-        st.session_state.preds.clear()
-        st.info("Turn on **Start Webcam** above to begin real-time detection.")
+    if camera_photo is not None:
+        image = Image.open(camera_photo).convert("RGB")
+        frame_bgr = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+
+        with st.spinner("Analyzing face..."):
+            processed_rgb, face_count = analyze_frame(frame_bgr, smooth=False)
+            st.image(processed_rgb, caption=f"Detected {face_count} face(s)", use_container_width=True)
+
 
 # --- MODE 2: UPLOAD AN IMAGE ---
 elif mode == "Upload an Image":
